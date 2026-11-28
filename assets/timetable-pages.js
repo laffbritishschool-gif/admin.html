@@ -26,7 +26,7 @@ async function loadSchedules(classId,sessionId=null,termId=null){
  let q=supabase.from('timetables').select('id,class_id,session_id,term_id,day_of_week,start_time,end_time,subject_id,teacher_id,room,published,created_at,subjects(name,code),teachers(full_name),classes(name,level),academic_sessions(name),terms(name)').eq('class_id',classId).order('day_of_week').order('start_time');
  if(sessionId)q=q.eq('session_id',sessionId);if(termId)q=q.eq('term_id',termId);const {data,error}=await q;if(error)throw error;return data||[];
 }
-async function options(table,label){const {data,error}=await supabase.from(table).select(`id,${label}`).order(label);if(error)throw error;return data||[];}
+async function options(table,label){const fields=table==='terms'?'id,name,session_id,is_current':`id,${label},is_current`;const {data,error}=await supabase.from(table).select(fields).order(label);if(error)throw error;return data||[];}
 async function classSubjects(classId){const {data,error}=await supabase.from('class_subjects').select('id,subject_id,teacher_id,subjects(id,name,code,is_active),teachers(id,full_name,is_active)').eq('class_id',classId);if(error)throw error;return data||[];}
 function classAssignedTeachers(assignments){
  const map=new Map();

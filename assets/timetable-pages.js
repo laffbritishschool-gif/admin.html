@@ -113,9 +113,10 @@ export async function renderTimetableEditPage(){
   let current=null;if(rowId){const {data,error}=await supabase.from('timetables').select('*').eq('id',rowId).maybeSingle();if(error)throw error;if(!data)throw new Error('Timetable entry not found.');current=data;}
   const cid=current?.class_id||classId,cls=await getClass(cid);
   const sessions=await options('academic_sessions','name'),terms=await options('terms','name');
-  const sessionId=current?.session_id||sessions.find(x=>x.is_current)?.id||sessions[0]?.id||'';
-  const termId=current?.term_id||terms.find(x=>x.is_current)?.id||terms[0]?.id||'';
-  if(!sessionId||!termId)throw new Error('Create an academic session and term before building the timetable.');
+  const currentTerm=terms.find(x=>x.is_current)||terms[0];
+  const sessionId=current?.session_id||currentTerm?.session_id||sessions.find(x=>x.is_current)?.id||sessions[0]?.id||'';
+  const termId=current?.term_id||terms.find(x=>x.session_id===sessionId)?.id||'';
+  if(!sessionId||!termId)throw new Error('Create a term for the selected academic session before building the timetable.');
   const allForGroup=await loadSchedules(cid,sessionId,termId);
   const baseRows=allForGroup.filter(r=>Number(r.day_of_week)===1);
   const seed=baseRows.length?baseRows:allForGroup;
@@ -125,8 +126,8 @@ export async function renderTimetableEditPage(){
   document.querySelector('#builder-session').onchange=async()=>{
    const sid=document.querySelector('#builder-session').value;
    const available=await options('terms','name');
-   const matches=available.filter(x=>!x.session_id||x.session_id===sid);
-   document.querySelector('#builder-term').innerHTML=matches.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');
+   const matches=available.filter(x=>x.session_id===sid);
+   document.querySelector('#builder-term').innerHTML=matches.length?matches.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join(''):'<option value="">No terms for this session</option>';
   };
   document.querySelector('#timetable-builder-form').onsubmit=async e=>{
    e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving for all classes…');

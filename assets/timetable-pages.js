@@ -48,7 +48,8 @@ function renderRows(rows){const el=document.querySelector('#schedule-list');if(!
 async function renderClassTimetable(id){
  content(`<div class="detail-topbar"><a class="back-link" href="/timetable">← All Classes</a></div><div class="result-hero timetable-hero"><div><span class="hero-kicker">SHARED WEEKLY SCHEDULE</span><h2 id="class-title">Loading class…</h2><p>This timetable is shared by every class. Monday to Friday follow the same lesson plan.</p></div><a class="btn btn-primary" href="/timetable-edit?class=${encodeURIComponent(id)}">✎ Edit Shared Timetable</a></div><div class="tt-shared-note"><strong>One timetable for the whole school</strong><span>Any change made here updates Monday–Friday for all classes.</span></div><div class="panel"><div class="panel-head"><div><h2>Weekly Timetable</h2><p id="shared-period">Loading academic session…</p></div></div><div id="schedule-list"><div class="skeleton"></div><div class="skeleton"></div></div></div>`);
  try{
-  const cls=await getClass(id),rows=await loadSchedules(id);
+  const cls=await getClass(id),terms=await options('terms','name'),activeTerm=terms.find(x=>x.is_current)||terms[0];
+  const rows=activeTerm?await loadSchedules(id,activeTerm.session_id,activeTerm.id):await loadSchedules(id);
   document.querySelector('#class-title').textContent=cls.name;
   const sorted=rows.slice().sort((a,b)=>String(a.start_time).localeCompare(String(b.start_time)));
   const monday=sorted.filter(r=>Number(r.day_of_week)===1);

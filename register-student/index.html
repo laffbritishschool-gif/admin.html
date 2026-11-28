@@ -122,7 +122,32 @@ async function generateExamNumber(force=false){let candidate='';for(let i=0;i<20
 function emailBase(){const first=String(form.elements.first_name?.value||'').trim().toLowerCase().replace(/[^a-z]/g,''),last=String(form.elements.last_name?.value||'').trim().toLowerCase().replace(/[^a-z]/g,'');if(!first||!last)return '';return (first.slice(0,3)+last.slice(0,3));}
 async function schoolEmailExists(value,currentId=''){let q=supabase.from('students').select('id').eq('school_email',value).limit(1);if(currentId)q=q.neq('id',currentId);const{data,error}=await q;if(error)throw error;return !!data?.length;}
 async function generateSchoolEmail(force=false){const base=emailBase(),domain='laffbritishmontessorischool.com';if(!base){schoolEmail.value='';schoolEmailStatus.textContent='Enter the first and last name and the school email will be generated automatically.';schoolEmailStatus.classList.remove('ready');return '';}let local=base;for(let i=2;i<=200;i++){const candidate=local+'@'+domain;if(!(await schoolEmailExists(candidate,editing?id:''))){schoolEmail.value=candidate;schoolEmailStatus.textContent=force?'School email regenerated.':'School email generated automatically.';schoolEmailStatus.classList.add('ready');return candidate;}local=base+i;}throw new Error('Could not generate a unique school email. Please try again.');}
- async function invoke(name,body){const {data,error}=await supabase.functions.invoke(name,{body});if(error){let m=error.message||'The request could not be completed. Please try again.';try{const r=error.context?.clone?await error.context.clone().json():null;if(r?.error)m=r.error}catch{}throw new Error(m)}if(!data?.ok)throw new Error(data?.error||'The request could not be completed. Please try again.');return data;}
+ async function invoke(name,body){
+  // Mobile browsers can suspend a tab long enough for its access token to expire.
+  // Refresh before invoking an Edge Function, and retry once if the function
+  // still reports an authentication failure.
+  const getFreshSession=async()=>{
+    const {data,error}=await supabase.auth.refreshSession();
+    if(error||!data?.session)throw new Error('Your admin session has expired. Please sign in again.');
+    return data.session;
+  };
+  const call=async(session)=>supabase.functions.invoke(name,{body,headers:{Authorization:`Bearer ${session.access_token}`}});
+  let session=await getFreshSession();
+  let result=await call(session);
+  if(result.error&&Number(result.error.context?.status)===401){
+    session=await getFreshSession();
+    result=await call(session);
+  }
+  const {data,error}=result;
+  if(error){
+    let message=error.message||'The request could not be completed. Please try again.';
+    try{const response=error.context?.clone?await error.context.clone().json():null;if(response?.error)message=response.error;}catch{}
+    if(Number(error.context?.status)===401)message='Your admin session could not be verified. Please sign in again, then retry.';
+    throw new Error(message);
+  }
+  if(!data?.ok)throw new Error(data?.error||'The request could not be completed. Please try again.');
+  return data;
+}
  function updateAddressMap(){
    const query=form.elements.address.value.trim()||'Nigeria';
    locationMap.src='https://maps.google.com/maps?q='+encodeURIComponent(query)+'&z=15&output=embed';

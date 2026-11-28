@@ -66,7 +66,7 @@ function wireSingleRow(row){const subject=row.querySelector('[data-field="subjec
 function renumber(day){document.querySelectorAll(`[data-day-lessons="${day}"] .tt-lesson-number`).forEach((x,i)=>x.textContent=i+1);}
 function collectLessons(){const out=[];document.querySelectorAll('.tt-lesson-row').forEach(row=>{const get=n=>row.querySelector(`[data-field="${n}"]`)?.value||'';out.push({id:row.querySelector('[name="id"]')?.value||null,day_of_week:Number(row.dataset.day),start_time:get('start_time'),end_time:get('end_time'),subject_name:get('subject_name').trim(),teacher_id:null,room:null});});return out;}
 
-async function resolveSubjectIds(lessons){
+async function resolveSubjectIds(lessons,classId){
  const resolved=new Map();
  for(const lesson of lessons){
   const name=lesson.subject_name.trim();
@@ -80,6 +80,16 @@ async function resolveSubjectIds(lessons){
   const {data:created,error:createError}=await supabase.from('subjects').insert({name,is_active:true}).select('id').single();
   if(createError)throw new Error(`Could not create subject "${name}": ${createError.message}`);
   resolved.set(key,created.id);lesson.subject_id=created.id;
+ }
+ // Subjects entered in the timetable must also be linked to this class.
+ // Keep any existing teacher assignment on an existing class-subject row.
+ const subjectIds=[...new Set(lessons.map(x=>x.subject_id).filter(Boolean))];
+ for(const subjectId of subjectIds){
+  const {error:assignmentError}=await supabase.from('class_subjects').upsert(
+   {class_id:classId,subject_id:subjectId},
+   {onConflict:'class_id,subject_id',ignoreDuplicates:true}
+  );
+  if(assignmentError)throw new Error(`Could not assign subject to this class: ${assignmentError.message}`);
  }
  return lessons;
 }
@@ -98,7 +108,7 @@ export async function renderTimetableEditPage(){
   const availableExtra=[6,7].filter(d=>grouped[d].length);availableExtra.forEach(d=>addExtraDay(d,grouped[d]));
   wireDayTabs();wireRows();
   document.querySelector('#add-day-tab').onclick=()=>{const used=[...document.querySelectorAll('.tt-day-tab:not(.add-day-tab)')].map(x=>Number(x.dataset.day),6);const next=[6,7].find(d=>!used.includes(d));if(!next){toast('All seven days are already available.','info');return;}addExtraDay(next,[]);wireDayTabs();wireRows();document.querySelector(`[data-day="${next}"]`)?.click();};
-  document.querySelector('#timetable-builder-form').onsubmit=async e=>{e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving…');try{const lessons=collectLessons();if(!lessons.length)throw new Error('Add at least one lesson before saving.');const invalid=lessons.find(x=>!x.start_time||!x.end_time||!x.subject_name);if(invalid)throw new Error('Every lesson needs a start time, end time and subject name.');await resolveSubjectIds(lessons);const sid=document.querySelector('#builder-session').value,tid=document.querySelector('#builder-term').value;const originalIds=allForGroup.map(x=>x.id);await adminTimetable('save',{class_id:cid,session_id:sid,term_id:tid,lessons,original_ids:originalIds});toast(rowId?'Timetable updated successfully.':'Timetable created successfully.');location.href=`/timetable?class=${encodeURIComponent(cid)}`;}catch(err){console.error(err);toast(err.message||'Could not save timetable.','error');}finally{setLoading(btn,false);}};
+  document.querySelector('#timetable-builder-form').onsubmit=async e=>{e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving…');try{const lessons=collectLessons();if(!lessons.length)throw new Error('Add at least one lesson before saving.');const invalid=lessons.find(x=>!x.start_time||!x.end_time||!x.subject_name);if(invalid)throw new Error('Every lesson needs a start time, end time and subject name.');await resolveSubjectIds(lessons,cid);const sid=document.querySelector('#builder-session').value,tid=document.querySelector('#builder-term').value;const originalIds=allForGroup.map(x=>x.id);await adminTimetable('save',{class_id:cid,session_id:sid,term_id:tid,lessons,original_ids:originalIds});toast(rowId?'Timetable updated successfully.':'Timetable created successfully.');location.href=`/timetable?class=${encodeURIComponent(cid)}`;}catch(err){console.error(err);toast(err.message||'Could not save timetable.','error');}finally{setLoading(btn,false);}};
  }catch(e){console.error(e);document.querySelector('#builder').innerHTML=`<div class="empty">${esc(e.message||'Could not load timetable editor.')}</div>`;toast(e.message||'Could not load timetable editor.','error');}
 }
 

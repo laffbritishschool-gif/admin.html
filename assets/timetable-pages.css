@@ -72,3 +72,23 @@
 @media(max-width:1120px){.tt-lesson-row{grid-template-columns:32px minmax(100px,.8fr) minmax(100px,.8fr) minmax(180px,1.8fr) auto}.tt-lesson-row .tt-subject-field{grid-column:auto}.tt-lesson-row .remove-lesson{grid-column:auto;justify-self:stretch}}
 @media(max-width:700px){.tt-lesson-row{grid-template-columns:30px minmax(0,1fr) minmax(0,1fr);gap:10px}.tt-lesson-number{grid-column:1/-1}.tt-lesson-row label{grid-column:span 1}.tt-lesson-row .tt-subject-field,.tt-lesson-row .remove-lesson{grid-column:1/-1}.tt-lesson-row .remove-lesson{width:100%;min-height:42px}}
 @media(max-width:390px){.tt-lesson-row{grid-template-columns:1fr}.tt-lesson-number,.tt-lesson-row label,.tt-lesson-row .tt-subject-field,.tt-lesson-row .remove-lesson{grid-column:1}}
+
+
+/* Shared school-wide Monday–Friday timetable presentation. */
+.tt-shared-note{display:flex;flex-direction:column;gap:5px;margin:0 0 18px;padding:16px 19px;border:1px solid #cfe1f5;border-left:4px solid #176fbd;border-radius:13px;background:#f5f9ff;color:#183b62}
+.tt-shared-note strong{font-size:13px;font-weight:900}
+.tt-shared-note span{font-size:11px;color:#62748a;line-height:1.55}
+.tt-shared-week{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:start}
+.tt-shared-day{min-width:0;overflow:hidden;border:1px solid #e2eaf3;border-radius:15px;background:#fff}
+.tt-shared-day>header{padding:15px 13px;background:#f5f8fd;border-bottom:1px solid #e6edf5}
+.tt-shared-day>header>span{font-size:9px;font-weight:900;letter-spacing:.8px;color:#718198}
+.tt-shared-day>header h3{margin:4px 0;font-size:16px;color:#183657}
+.tt-shared-day>header small{font-size:9px;color:#75849a}
+.tt-shared-lessons{display:grid;gap:0}
+.tt-shared-lesson{display:grid;gap:5px;padding:12px;border-bottom:1px solid #edf1f6}
+.tt-shared-lesson:last-child{border-bottom:0}
+.tt-shared-time{font-size:9px;font-weight:800;color:#1765a7;line-height:1.4}
+.tt-shared-lesson strong{font-size:11px;color:#24364d;line-height:1.4;overflow-wrap:anywhere}
+.tt-shared-lesson small{font-size:9px;color:#8995a6}
+@media(max-width:1100px){.tt-shared-week{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.tt-shared-week{grid-template-columns:1fr}.tt-shared-day>header{padding:13px 15px}.tt-shared-lesson{grid-template-columns:minmax(105px,.7fr) 1fr auto;align-items:center;gap:8px}.tt-shared-lesson small{text-align:right}}

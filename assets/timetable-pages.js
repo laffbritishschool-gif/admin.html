@@ -46,8 +46,19 @@ export async function renderTimetablePage(){
 function renderRows(rows){const el=document.querySelector('#schedule-list');if(!rows.length){el.innerHTML='<div class="empty">No timetable entries for this class yet.</div>';return;}el.innerHTML=`<div class="tt-table-wrap"><table class="tt-table"><thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>${days[r.day_of_week]||r.day_of_week}</strong></td><td>${t(r.start_time)} – ${t(r.end_time)}</td><td>${esc(r.subjects?.name||'—')}<small>${esc(r.subjects?.code||'')}</small></td><td>${badge(!!r.published)}</td><td><a class="btn btn-sm btn-ghost" href="/timetable-edit?id=${encodeURIComponent(r.id)}&class=${encodeURIComponent(r.class_id)}">Edit</a> <button class="btn btn-sm btn-ghost toggle-tt" data-id="${r.id}" data-published="${r.published?'1':'0'}">${r.published?'Unpublish':'Publish'}</button> <button class="btn btn-sm btn-danger delete-tt" data-id="${r.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>`;el.querySelectorAll('.toggle-tt').forEach(b=>b.onclick=()=>toggle(b.dataset.id,b.dataset.published!=='1',rows[0]?.class_id));el.querySelectorAll('.delete-tt').forEach(b=>b.onclick=()=>remove(b.dataset.id,rows[0]?.class_id));}
 
 async function renderClassTimetable(id){
- content(`<div class="detail-topbar"><a class="back-link" href="/timetable">← All Classes</a></div><div class="result-hero timetable-hero"><div><span class="hero-kicker">WEEKLY SCHEDULE</span><h2 id="class-title">Loading class…</h2><p>View every lesson for the week and manage publication.</p></div><a class="btn btn-primary" href="/timetable-edit?class=${encodeURIComponent(id)}">+ Add Timetable</a></div><div class="panel"><div class="panel-head"><div><h2>Timetable</h2><p>Each day can contain as many lessons as needed.</p></div><div class="tt-actions"><button class="btn btn-sm" id="publish-all">Publish All</button><button class="btn btn-sm btn-ghost" id="unpublish-all">Unpublish All</button></div></div><div id="schedule-list"><div class="skeleton"></div><div class="skeleton"></div></div></div>`);
- try{const cls=await getClass(id),rows=await loadSchedules(id);document.querySelector('#class-title').textContent=cls.name;renderRows(rows);document.querySelector('#publish-all').onclick=()=>bulk(id,true);document.querySelector('#unpublish-all').onclick=()=>bulk(id,false);}catch(e){console.error(e);document.querySelector('#schedule-list').innerHTML='<div class="empty">Could not load this timetable.</div>';toast(e.message||'Could not load timetable.','error');}
+ content(`<div class="detail-topbar"><a class="back-link" href="/timetable">← All Classes</a></div><div class="result-hero timetable-hero"><div><span class="hero-kicker">SHARED WEEKLY SCHEDULE</span><h2 id="class-title">Loading class…</h2><p>This timetable is shared by every class. Monday to Friday follow the same lesson plan.</p></div><a class="btn btn-primary" href="/timetable-edit?class=${encodeURIComponent(id)}">✎ Edit Shared Timetable</a></div><div class="tt-shared-note"><strong>One timetable for the whole school</strong><span>Any change made here updates Monday–Friday for all classes.</span></div><div class="panel"><div class="panel-head"><div><h2>Weekly Timetable</h2><p id="shared-period">Loading academic session…</p></div></div><div id="schedule-list"><div class="skeleton"></div><div class="skeleton"></div></div></div>`);
+ try{
+  const cls=await getClass(id),rows=await loadSchedules(id);
+  document.querySelector('#class-title').textContent=cls.name;
+  const sorted=rows.slice().sort((a,b)=>String(a.start_time).localeCompare(String(b.start_time)));
+  const monday=sorted.filter(r=>Number(r.day_of_week)===1);
+  const source=monday.length?monday:sorted;
+  const first=source[0];
+  document.querySelector('#shared-period').textContent=first?[`${first.academic_sessions?.name||'Academic session'}`,first.terms?.name||'Term'].filter(Boolean).join(' · '):'No shared timetable has been created yet.';
+  const el=document.querySelector('#schedule-list');
+  if(!source.length){el.innerHTML='<div class="empty">No shared timetable has been created yet. Select “Edit Shared Timetable” to build the school timetable.</div>';return;}
+  el.innerHTML=`<div class="tt-shared-week">${[1,2,3,4,5].map(day=>`<section class="tt-shared-day"><header><span>DAY 0${day}</span><h3>${days[day]}</h3><small>Same shared lessons</small></header><div class="tt-shared-lessons">${source.map((r,i)=>`<article class="tt-shared-lesson"><span class="tt-shared-time">${t(r.start_time)} – ${t(r.end_time)}</span><strong>${esc(r.subjects?.name||'—')}</strong><small>Lesson ${i+1}</small></article>`).join('')}</div></section>`).join('')}</div>`;
+ }catch(e){console.error(e);document.querySelector('#schedule-list').innerHTML='<div class="empty">Could not load this timetable.</div>';toast(e.message||'Could not load timetable.','error');}
 }
 
 function lessonRow(day,row={},index){
@@ -96,19 +107,42 @@ async function resolveSubjectIds(lessons,classId){
 
 export async function renderTimetableEditPage(){
  const p=params(),rowId=p.get('id'),classId=p.get('class');
- content(`<div class="detail-topbar"><a class="back-link" href="timetable.html${classId?`?class=${encodeURIComponent(classId)}`:''}">← Back to Timetable</a></div><div class="result-hero timetable-hero"><div><span class="hero-kicker">TIMETABLE BUILDER</span><h2 id="edit-title">Loading…</h2><p>Create or edit the complete weekly timetable. Every day can have multiple lessons.</p></div></div><div class="panel"><div class="tt-editor-intro"><div><span class="section-kicker">PRINCIPAL CONTROL</span><h3>Build the weekly schedule</h3><p>Set each lesson time and type the subject name. Add as many lessons as your class needs.</p></div><div class="tt-editor-chip">✓ Principal / Admin only</div></div><div id="builder"><div class="skeleton"></div><div class="skeleton"></div></div></div>`);
+ content(`<div class="detail-topbar"><a class="back-link" href="/timetable${classId?`?class=${encodeURIComponent(classId)}`:''}">← Back to Timetable</a></div><div class="result-hero timetable-hero"><div><span class="hero-kicker">SCHOOL-WIDE TIMETABLE</span><h2 id="edit-title">Loading…</h2><p>Build one lesson plan. It will be applied to Monday–Friday for every class.</p></div></div><div class="tt-shared-note"><strong>Shared timetable mode</strong><span>Saving replaces the selected session and term timetable for all classes. Every weekday will use the same subjects and times.</span></div><div class="panel"><div class="tt-editor-intro"><div><span class="section-kicker">PRINCIPAL CONTROL</span><h3>One timetable for all classes</h3><p>Add each lesson once. Changes to a subject or time are reflected across Monday, Tuesday, Wednesday, Thursday and Friday in every class.</p></div><div class="tt-editor-chip">✓ Principal / Admin only</div></div><div id="builder"><div class="skeleton"></div><div class="skeleton"></div></div></div>`);
  try{
-  if(!classId&&!rowId)throw new Error('Class is required.');
+  if(!classId&&!rowId)throw new Error('Open the timetable from a class first.');
   let current=null;if(rowId){const {data,error}=await supabase.from('timetables').select('*').eq('id',rowId).maybeSingle();if(error)throw error;if(!data)throw new Error('Timetable entry not found.');current=data;}
-  const cid=current?.class_id||classId,cls=await getClass(cid),allForGroup=await loadSchedules(cid,current?.session_id||null,current?.term_id||null),sessions=await options('academic_sessions','name'),terms=await options('terms','name');
-  const sessionId=current?.session_id||sessions.find(x=>x.is_current)?.id||sessions[0]?.id||'',termId=current?.term_id||terms[0]?.id||'';
-  document.querySelector('#edit-title').textContent=`${rowId?'Edit':'Add'} Timetable — ${cls.name}`;
-  const grouped={1:[],2:[],3:[],4:[],5:[],6:[],7:[]};allForGroup.forEach(r=>(grouped[r.day_of_week]||(grouped[r.day_of_week]=[])).push(r));
-  document.querySelector('#builder').innerHTML=`<form id="timetable-builder-form"><div class="tt-builder-top"><label>Academic Session<select id="builder-session" required>${sessions.map(x=>`<option value="${x.id}" ${sessionId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>Term<select id="builder-term" required>${terms.map(x=>`<option value="${x.id}" ${termId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div><div class="tt-day-tabs">${[1,2,3,4,5].map((d,i)=>`<button type="button" class="tt-day-tab ${i===0?'active':''}" data-day="${d}">${days[d]}</button>`).join('')}<button type="button" class="tt-day-tab add-day-tab" id="add-day-tab">+ Add Day</button></div><div id="extra-day-tabs"></div><div id="tt-day-panels">${[1,2,3,4,5].map(d=>dayPanel(d,grouped[d])).join('')}</div><div class="form-actions"><button class="btn btn-primary" id="save-timetable" type="submit">${rowId?'Save Timetable':'Create Timetable'}</button><a class="btn btn-ghost" href="/timetable?class=${encodeURIComponent(cid)}">Cancel</a></div></form>`;
-  const availableExtra=[6,7].filter(d=>grouped[d].length);availableExtra.forEach(d=>addExtraDay(d,grouped[d]));
-  wireDayTabs();wireRows();
-  document.querySelector('#add-day-tab').onclick=()=>{const used=[...document.querySelectorAll('.tt-day-tab:not(.add-day-tab)')].map(x=>Number(x.dataset.day),6);const next=[6,7].find(d=>!used.includes(d));if(!next){toast('All seven days are already available.','info');return;}addExtraDay(next,[]);wireDayTabs();wireRows();document.querySelector(`[data-day="${next}"]`)?.click();};
-  document.querySelector('#timetable-builder-form').onsubmit=async e=>{e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving…');try{const lessons=collectLessons();if(!lessons.length)throw new Error('Add at least one lesson before saving.');const invalid=lessons.find(x=>!x.start_time||!x.end_time||!x.subject_name);if(invalid)throw new Error('Every lesson needs a start time, end time and subject name.');await resolveSubjectIds(lessons,cid);const sid=document.querySelector('#builder-session').value,tid=document.querySelector('#builder-term').value;const originalIds=allForGroup.map(x=>x.id);await adminTimetable('save',{class_id:cid,session_id:sid,term_id:tid,lessons,original_ids:originalIds});toast(rowId?'Timetable updated successfully.':'Timetable created successfully.');location.href=`/timetable?class=${encodeURIComponent(cid)}`;}catch(err){console.error(err);toast(err.message||'Could not save timetable.','error');}finally{setLoading(btn,false);}};
+  const cid=current?.class_id||classId,cls=await getClass(cid);
+  const sessions=await options('academic_sessions','name'),terms=await options('terms','name');
+  const sessionId=current?.session_id||sessions.find(x=>x.is_current)?.id||sessions[0]?.id||'';
+  const termId=current?.term_id||terms.find(x=>x.is_current)?.id||terms[0]?.id||'';
+  if(!sessionId||!termId)throw new Error('Create an academic session and term before building the timetable.');
+  const allForGroup=await loadSchedules(cid,sessionId,termId);
+  const baseRows=allForGroup.filter(r=>Number(r.day_of_week)===1);
+  const seed=baseRows.length?baseRows:allForGroup;
+  document.querySelector('#edit-title').textContent=`Edit Shared Timetable — ${cls.name}`;
+  document.querySelector('#builder').innerHTML=`<form id="timetable-builder-form"><div class="tt-builder-top"><label>Academic Session<select id="builder-session" required>${sessions.map(x=>`<option value="${x.id}" ${sessionId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>Term<select id="builder-term" required>${terms.filter(x=>!x.session_id||x.session_id===sessionId).map(x=>`<option value="${x.id}" ${termId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div><div class="tt-day-panel active"><div class="tt-day-heading"><div><span class="section-kicker">MONDAY TO FRIDAY</span><h3>Shared daily lessons</h3><p>Enter the lesson order and times once. The same schedule will be copied to all five weekdays and every class.</p></div><button type="button" class="btn btn-sm add-lesson" data-day="1">+ Add Lesson</button></div><div class="tt-lessons" data-day-lessons="1">${seed.map((r,i)=>lessonRow(1,r,i)).join('')}</div><div class="tt-empty-day" data-empty-day="1" ${seed.length?'hidden':''}>No lessons added. Use “Add Lesson” to begin.</div></div><div class="form-actions"><button class="btn btn-primary" id="save-timetable" type="submit">Save for All Classes</button><a class="btn btn-ghost" href="/timetable?class=${encodeURIComponent(cid)}">Cancel</a></div></form>`;
+  wireRows();
+  document.querySelector('#builder-session').onchange=async()=>{
+   const sid=document.querySelector('#builder-session').value;
+   const available=await options('terms','name');
+   const matches=available.filter(x=>!x.session_id||x.session_id===sid);
+   document.querySelector('#builder-term').innerHTML=matches.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');
+  };
+  document.querySelector('#timetable-builder-form').onsubmit=async e=>{
+   e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving for all classes…');
+   try{
+    const lessons=collectLessons();
+    if(!lessons.length)throw new Error('Add at least one lesson before saving.');
+    const invalid=lessons.find(x=>!x.start_time||!x.end_time||!x.subject_name||x.end_time<=x.start_time);
+    if(invalid)throw new Error('Every lesson needs a subject and a valid end time after its start time.');
+    await resolveSubjectIds(lessons,cid);
+    const sid=document.querySelector('#builder-session').value,tid=document.querySelector('#builder-term').value;
+    const result=await adminTimetable('save_shared',{session_id:sid,term_id:tid,lessons});
+    toast(`Shared timetable saved: ${result.classes} classes, Monday–Friday.`);
+    location.href=`/timetable?class=${encodeURIComponent(cid)}`;
+   }catch(err){console.error(err);toast(err.message||'Could not save shared timetable.','error');}
+   finally{setLoading(btn,false);}
+  };
  }catch(e){console.error(e);document.querySelector('#builder').innerHTML=`<div class="empty">${esc(e.message||'Could not load timetable editor.')}</div>`;toast(e.message||'Could not load timetable editor.','error');}
 }
 

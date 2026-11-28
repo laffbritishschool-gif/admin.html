@@ -51,10 +51,8 @@ async function renderClassTimetable(id){
 }
 
 function lessonRow(day,row={},index,subjects,teachers){
- const subjectId=row.subject_id||'';
- const linked=subjects.find(x=>x.subject_id===subjectId);
- const preferredTeacher=linked?.teacher_id||'';
- return `<div class="tt-lesson-row" data-day="${day}" data-row-id="${row.id||''}"><input type="hidden" name="id" value="${esc(row.id||'')}"><div class="tt-lesson-number">${index+1}</div><label>Start<input data-field="start_time" type="time" value="${t(row.start_time)}" required></label><label>End<input data-field="end_time" type="time" value="${t(row.end_time)}" required></label><label class="tt-subject-field">Subject<select data-field="subject_id" required><option value="">Select subject</option>${subjects.filter(x=>x.subjects?.is_active!==false).map(x=>`<option value="${x.subject_id}" ${subjectId===x.subject_id?'selected':''}>${esc(x.subjects?.name||'')}${x.subjects?.code?' — '+esc(x.subjects.code):''}</option>`).join('')}</select></label><label>Assigned Teacher<select data-field="teacher_id"><option value="">Unassigned</option>${teachers.filter(x=>x.is_active!==false).map(x=>`<option value="${x.id}" ${(row.teacher_id||preferredTeacher)===x.id?'selected':''}>${esc(x.full_name)}</option>`).join('')}</select><small class="tt-assignment-help">Only teachers assigned to this class are listed. The Principal can reassign this lesson among them.</small></label><label>Room<input data-field="room" value="${esc(row.room||'')}" placeholder="Optional"></label><button type="button" class="btn btn-sm btn-danger remove-lesson">Remove</button></div>`;
+ const subjectName=row.subjects?.name||row.subject_name||'';
+ return `<div class="tt-lesson-row" data-day="${day}" data-row-id="${row.id||''}"><input type="hidden" name="id" value="${esc(row.id||'')}"><div class="tt-lesson-number">${index+1}</div><label>Start<input data-field="start_time" type="time" value="${t(row.start_time)}" required></label><label>End<input data-field="end_time" type="time" value="${t(row.end_time)}" required></label><label class="tt-subject-field">Subject<input data-field="subject_name" type="text" value="${esc(subjectName)}" placeholder="Type subject name" autocomplete="off" required></label><label>Assigned Teacher<select data-field="teacher_id"><option value="">Unassigned</option>${teachers.filter(x=>x.is_active!==false).map(x=>`<option value="${x.id}" ${row.teacher_id===x.id?'selected':''}>${esc(x.full_name)}</option>`).join('')}</select><small class="tt-assignment-help">Only teachers assigned to this class are listed. The Principal can reassign this lesson among them.</small></label><label>Room<input data-field="room" value="${esc(row.room||'')}" placeholder="Optional"></label><button type="button" class="btn btn-sm btn-danger remove-lesson">Remove</button></div>`;
 }
 
 function dayPanel(day,rows,subjects,teachers){return `<section class="tt-day-panel" data-day-panel="${day}"><div class="tt-day-heading"><div><span class="section-kicker">DAY ${day}</span><h3>${days[day]}</h3><p>Add multiple lessons to this day.</p></div><button type="button" class="btn btn-sm add-lesson" data-day="${day}">+ Add Lesson</button></div><div class="tt-lessons" data-day-lessons="${day}">${rows.map((r,i)=>lessonRow(day,r,i,subjects,teachers)).join('')}</div><div class="tt-empty-day" data-empty-day="${day}" ${rows.length?'hidden':''}>No lessons added for ${days[day]}. Use “Add Lesson” to create one.</div></section>`;}
@@ -65,9 +63,27 @@ function wireRows(subjects,teachers){
  document.querySelectorAll('.remove-lesson').forEach(btn=>btn.onclick=()=>{const row=btn.closest('.tt-lesson-row'),day=row.dataset.day;row.remove();const box=document.querySelector(`[data-day-lessons="${day}"]`);if(!box.querySelector('.tt-lesson-row'))document.querySelector(`[data-empty-day="${day}"]`)?.removeAttribute('hidden');renumber(day);});
  document.querySelectorAll('.tt-lesson-row').forEach(row=>wireSingleRow(row,subjects,teachers));
 }
-function wireSingleRow(row,subjects,teachers){const sub=row.querySelector('[data-field="subject_id"]'),teacher=row.querySelector('[data-field="teacher_id"]');if(!sub||!teacher)return;sub.onchange=()=>{const linked=subjects.find(x=>x.subject_id===sub.value),preferred=linked?.teacher_id||'';if(preferred)teacher.value=preferred;};}
+function wireSingleRow(row,subjects,teachers){const subject=row.querySelector('[data-field="subject_name"]');if(subject){subject.addEventListener('input',()=>subject.setCustomValidity(''));}}
 function renumber(day){document.querySelectorAll(`[data-day-lessons="${day}"] .tt-lesson-number`).forEach((x,i)=>x.textContent=i+1);}
-function collectLessons(){const out=[];document.querySelectorAll('.tt-lesson-row').forEach(row=>{const get=n=>row.querySelector(`[data-field="${n}"]`)?.value||'';out.push({id:row.querySelector('[name="id"]')?.value||null,day_of_week:Number(row.dataset.day),start_time:get('start_time'),end_time:get('end_time'),subject_id:get('subject_id'),teacher_id:get('teacher_id')||null,room:get('room')||null});});return out;}
+function collectLessons(){const out=[];document.querySelectorAll('.tt-lesson-row').forEach(row=>{const get=n=>row.querySelector(`[data-field="${n}"]`)?.value||'';out.push({id:row.querySelector('[name="id"]')?.value||null,day_of_week:Number(row.dataset.day),start_time:get('start_time'),end_time:get('end_time'),subject_name:get('subject_name').trim(),teacher_id:get('teacher_id')||null,room:get('room')||null});});return out;}
+
+async function resolveSubjectIds(lessons){
+ const resolved=new Map();
+ for(const lesson of lessons){
+  const name=lesson.subject_name.trim();
+  if(!name)throw new Error('Enter a subject name for every lesson.');
+  const key=name.toLocaleLowerCase();
+  if(resolved.has(key)){lesson.subject_id=resolved.get(key);continue;}
+  const {data:matches,error:lookupError}=await supabase.from('subjects').select('id,name').ilike('name',name).limit(10);
+  if(lookupError)throw lookupError;
+  const existing=(matches||[]).find(x=>String(x.name||'').trim().toLocaleLowerCase()===key);
+  if(existing){resolved.set(key,existing.id);lesson.subject_id=existing.id;continue;}
+  const {data:created,error:createError}=await supabase.from('subjects').insert({name,is_active:true}).select('id').single();
+  if(createError)throw new Error(`Could not create subject "${name}": ${createError.message}`);
+  resolved.set(key,created.id);lesson.subject_id=created.id;
+ }
+ return lessons;
+}
 
 export async function renderTimetableEditPage(){
  const p=params(),rowId=p.get('id'),classId=p.get('class');
@@ -83,7 +99,7 @@ export async function renderTimetableEditPage(){
   const availableExtra=[6,7].filter(d=>grouped[d].length);availableExtra.forEach(d=>addExtraDay(d,grouped[d],subjects,teachers));
   wireDayTabs();wireRows(subjects,teachers);
   document.querySelector('#add-day-tab').onclick=()=>{const used=[...document.querySelectorAll('.tt-day-tab:not(.add-day-tab)')].map(x=>Number(x.dataset.day),6);const next=[6,7].find(d=>!used.includes(d));if(!next){toast('All seven days are already available.','info');return;}addExtraDay(next,[],subjects,teachers);wireDayTabs();wireRows(subjects,teachers);document.querySelector(`[data-day="${next}"]`)?.click();};
-  document.querySelector('#timetable-builder-form').onsubmit=async e=>{e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving…');try{const lessons=collectLessons();if(!lessons.length)throw new Error('Add at least one lesson before saving.');const invalid=lessons.find(x=>!x.start_time||!x.end_time||!x.subject_id);if(invalid)throw new Error('Every lesson needs a start time, end time and subject.');const sid=document.querySelector('#builder-session').value,tid=document.querySelector('#builder-term').value;const originalIds=allForGroup.map(x=>x.id);await adminTimetable('save',{class_id:cid,session_id:sid,term_id:tid,lessons,original_ids:originalIds});toast(rowId?'Timetable updated successfully.':'Timetable created successfully.');location.href=`/timetable?class=${encodeURIComponent(cid)}`;}catch(err){console.error(err);toast(err.message||'Could not save timetable.','error');}finally{setLoading(btn,false);}};
+  document.querySelector('#timetable-builder-form').onsubmit=async e=>{e.preventDefault();const btn=document.querySelector('#save-timetable');setLoading(btn,true,'Saving…');try{const lessons=collectLessons();if(!lessons.length)throw new Error('Add at least one lesson before saving.');const invalid=lessons.find(x=>!x.start_time||!x.end_time||!x.subject_name);if(invalid)throw new Error('Every lesson needs a start time, end time and subject name.');await resolveSubjectIds(lessons);const sid=document.querySelector('#builder-session').value,tid=document.querySelector('#builder-term').value;const originalIds=allForGroup.map(x=>x.id);await adminTimetable('save',{class_id:cid,session_id:sid,term_id:tid,lessons,original_ids:originalIds});toast(rowId?'Timetable updated successfully.':'Timetable created successfully.');location.href=`/timetable?class=${encodeURIComponent(cid)}`;}catch(err){console.error(err);toast(err.message||'Could not save timetable.','error');}finally{setLoading(btn,false);}};
  }catch(e){console.error(e);document.querySelector('#builder').innerHTML=`<div class="empty">${esc(e.message||'Could not load timetable editor.')}</div>`;toast(e.message||'Could not load timetable editor.','error');}
 }
 
